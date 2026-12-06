@@ -41,6 +41,12 @@ async function beamChild(cfg, refFile) {
   const SPEED_H = cfg.SPEED_H ?? 60, DEAD_OFF = 12;
   // BDEAD=<m>,<frame>: after <frame> allow lines up to <m> metres off the reference line (e.g. a wide landing on the open plane)
   const [DEAD_WIDE, DEAD_AFTER] = process.env.BDEAD ? process.env.BDEAD.split(',').map(Number) : [DEAD_OFF, 0];
+  // BNARROW=<m>,<from>,<to>: between those frames drop lines more than <m> metres off the reference line (e.g. a jump:
+  // a line that takes off with another heading misses the landing even while it looks ahead of the reference)
+  const [NAR_M, NAR_A, NAR_B] = process.env.BNARROW ? process.env.BNARROW.split(',').map(Number) : [0, 0, -1];
+  // BHEAD=<w>,<from>,<to>: between those frames subtract w x (heading difference from the reference, degrees)^2 from the
+  // score, so lines reach a takeoff pointed the way the reference flies
+  const [HD_W, HD_A, HD_B] = process.env.BHEAD ? process.env.BHEAD.split(',').map(Number) : [0, 0, -1];
   const sim = await createSim(); await sim.initFast();
   const ref = load(refFile);
   const base = await sim.setBase(ref, 30000);
@@ -131,7 +137,7 @@ async function beamChild(cfg, refFile) {
       // (stops matches jumping to another part of the track that passes nearby)
       const adv = nd.t - nd.parent.t, pr = project(r.pos, nd.parent.refT + 0.3 * adv, nd.parent.refT + 1.7 * adv);
       if (process.env.BTRACE && nd.parent === prevTop && (!topKid || pr.refT > topKid.refT)) topKid = { refT: pr.refT, off: pr.off, dy: pr.dy, speed: r.speed, cp: r.cp, pos: r.pos, t: nd.t };
-      if (pr.off > (DEAD_AFTER && nd.t > DEAD_AFTER ? DEAD_WIDE : DEAD_OFF)) { why.off++; return; }
+      if (pr.off > (nd.t >= NAR_A && nd.t <= NAR_B ? NAR_M : DEAD_AFTER && nd.t > DEAD_AFTER ? DEAD_WIDE : DEAD_OFF)) { why.off++; return; }
       if (pr.dy < -8 || pr.dy > 80) { why.dy++; return; }             // well below the track = fell off; far above = flying (allowed)
       if (pr.refT < nd.t - 1500) { why.slow++; return; }              // left the course / hopelessly slow
       // a state that is past a reference checkpoint position (with margin) but has not collected it skipped it
@@ -142,6 +148,7 @@ async function beamChild(cfg, refFile) {
       nd.score = (pr.refT - nd.t) + ((r.speed - vr) / Math.max(vr, 1)) * SPEED_H;
       const dt = Math.max(1, nd.t - nd.parent.t), v = [(r.pos[0] - nd.parent.pos[0]) / dt, (r.pos[1] - nd.parent.pos[1]) / dt, (r.pos[2] - nd.parent.pos[2]) / dt];
       const vl = Math.hypot(v[0], v[1], v[2]) || 1e-9;
+      if (HD_W && nd.t >= HD_A && nd.t <= HD_B) { const h = Math.atan2(v[0], v[2]) - Math.atan2(pr.tan[0], pr.tan[2]), hd = Math.atan2(Math.sin(h), Math.cos(h)) * 57.3; nd.score -= HD_W * hd * hd; }
       const off = [0, 1, 2].map(i => r.pos[i] - pr.foot[i]), dir = [0, 1, 2].map(i => v[i] / vl - pr.tan[i]);
       nd.coarse = off.map(x => Math.round(x / BIN_POS)).concat(dir.map(x => Math.round(x / BIN_DIR))).join(',');
       const fine = off.map(x => Math.round(x / 0.03)).concat(dir.map(x => Math.round(x / 0.003))).join(',');
@@ -201,7 +208,9 @@ if (process.argv[2] === 'child') {
 const refFile = process.argv[2] || 'inputs/summer1_opt.json', outFile = process.argv[3] || 'inputs/summer1_beam.json';
 const only = process.env.CONFIGS ? process.env.CONFIGS.split(',') : ['b20', 'b15', 'b25', 'b20fine'];
 (async () => {
-  const cfgs = CONFIGS.filter(c => !only || only.includes(c.name));
+  // a custom setting is written c<BLOCK>k<K>p<BIN_POS>d<BIN_DIR>, e.g. c20k300p1d0.05
+  const custom = only.map(n => n.match(/^c(\d+)k(\d+)p([\d.]+)d([\d.]+)$/)).filter(Boolean).map(m => ({ name: m[0], BLOCK: +m[1], K: +m[2], BIN_POS: +m[3], BIN_DIR: +m[4] }));
+  const cfgs = CONFIGS.filter(c => !only || only.includes(c.name)).concat(custom);
   const results = await Promise.all(cfgs.map(cfg => new Promise(res => {
     const c = fork(__filename, ['child'], { serialization: 'advanced' });
     let done = false;

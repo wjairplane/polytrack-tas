@@ -121,8 +121,14 @@ function __pathRun(m){
     let bits=1;
     if(m.RB){ // feed-forward mode: play the reference's key bits by progress; DL (per KS frames of progress) = fraction of frames steering is forced left(+)/right(-)
       const ji=Math.max(0,Math.min(m.RB.length-1,Math.round(j)));bits=m.RB[ji];
-      if(m.dl){const k=Math.max(0,Math.min(m.dl.length-1.0001,j/KS)),i=Math.floor(k),u=k-i,d=m.dl[i]*(1-u)+m.dl[Math.min(m.dl.length-1,i+1)]*u;
-        acc+=Math.abs(d);if(acc>=1){acc-=1;bits=(bits&~10)|(d>0?8:2)}}
+      let d=0;
+      if(m.dl){const k=Math.max(0,Math.min(m.dl.length-1.0001,j/KS)),i=Math.floor(k),u=k-i;d=m.dl[i]*(1-u)+m.dl[Math.min(m.dl.length-1,i+1)]*u}
+      // feedback (m.kl, m.kh, from progress m.fbFrom): steer back onto the reference line. u>0 = steer left; zero when on the line
+      if(m.kl&&last&&j>=m.fbFrom){const p=__pos(last),yaw=__yaw(__quat(last));let tx=P[3*ji+3]-P[3*ji],tz=P[3*ji+5]-P[3*ji+2];const tl=Math.hypot(tx,tz)||1;tx/=tl;tz/=tl;
+        const lat=(p[0]-P[3*ji])*tz-(p[2]-P[3*ji+2])*tx;let eh=yaw-Math.atan2(tx,tz);while(eh>Math.PI)eh-=2*Math.PI;while(eh<-Math.PI)eh+=2*Math.PI;
+        if(m.trace&&h.frames%250===0)m.trace.push([h.frames,Math.round(j),+lat.toFixed(3),+(eh*57.3).toFixed(2),Math.round(new DataView(last).getFloat32(7,true))]);
+        d+=Math.max(-1,Math.min(1,-(m.kl*lat+m.kh*eh)))}
+      if(d){acc+=Math.abs(d);if(acc>=1){acc-=1;bits=(bits&~10)|(d>0?8:2)}}
     }else if(last&&h.frames>=m.W){
       const p=__pos(last),yaw=__yaw(__quat(last)),ji=Math.max(0,Math.min(N-2,Math.round(j))),tg=Math.min(N-2,ji+m.look);
       let tx=P[3*tg+3]-P[3*tg],tz=P[3*tg+5]-P[3*tg+2];const tl=Math.hypot(tx,tz)||1;tx/=tl;tz/=tl;

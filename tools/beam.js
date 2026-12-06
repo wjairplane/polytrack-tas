@@ -16,7 +16,12 @@ const KEY = { KeyW: 'up', KeyD: 'right', KeyS: 'down', KeyA: 'left', Reset: 'res
 const NAME = Object.fromEntries(Object.entries(KEY).map(([a, b]) => [b, a]));
 const BIT = { up: 1, right: 2, down: 4, left: 8 };
 // BACTIONS=1,3,9,0,4,6,7,12,ref adds braking while steering (6 = S+D, 7 = W+S+D, 12 = S+A, 5 = W+S)
-const ACTIONS = process.env.BACTIONS ? process.env.BACTIONS.split(',').map(a => a === 'ref' ? 'ref' : +a) : [1, 3, 9, 0, 4, 'ref'];
+// duty actions: r50 / l25 / ... = W held with right / left pressed on that percentage of the frames, as an evenly spaced pulse train
+// (the record steers with 1 ms pulses, so half steering is 50 %); e.g. BACTIONS=1,3,9,r25,r50,r75,l25,l50,l75,ref
+const ACTIONS = process.env.BACTIONS ? process.env.BACTIONS.split(',').map(a => a === 'ref' ? 'ref' : /^[rl]\d+$/.test(a) ? a : +a) : [1, 3, 9, 0, 4, 'ref'];
+const dutySegs = (a, len) => { const on = (a[0] === 'r' ? 3 : 9), duty = +a.slice(1) / 100, segs = []; let acc = 0;
+  for (let f = 0; f < len; f++) { acc += duty; const b = acc >= 1 ? on : 1; if (acc >= 1) acc -= 1; if (segs.length && segs[segs.length - 1][0] === b) segs[segs.length - 1][1]++; else segs.push([b, 1]); }
+  return segs; };
 const load = f => { const L = { up: [], right: [], down: [], left: [], reset: [] }; for (const [fr, k] of JSON.parse(fs.readFileSync(f))) L[KEY[k]].push(fr); for (const k in L) L[k].sort((a, b) => a - b); return L; };
 const toEvents = L => { const ev = []; for (const k of ['up', 'right', 'down', 'left']) L[k].forEach((f, i) => ev.push([f, NAME[k], i % 2 === 0])); return ev.sort((a, b) => a[0] - b[0] || a[1].localeCompare(b[1])); };
 const bitsToLists = bits => { const L = { up: [], right: [], down: [], left: [], reset: [] }; for (const k in BIT) { let on = false; for (let f = 0; f < bits.length; f++) { const b = !!(bits[f] & BIT[k]); if (b !== on) { L[k].push(f); on = b; } } } return L; };
@@ -114,7 +119,7 @@ async function beamChild(cfg, refFile) {
       // inputs from the point it has reached on the track (not the clock), so lines that are
       // ahead/behind can still follow the reference's steering through upcoming corners
       let segs, sh = nd.sh;
-      if (a !== 'ref') segs = [[a, BLOCK]];
+      if (a !== 'ref') segs = typeof a === 'string' ? dutySegs(a, BLOCK) : [[a, BLOCK]];
       else if (nd.isRef) segs = segsOf(clockBits, nd.t, BLOCK);
       else { const want = nd.refT - nd.t; if (sh === undefined || Math.abs(want - sh) > HYST) sh = Math.round(want); segs = segsRef(Math.max(0, nd.t + sh), BLOCK); }
       const cid = nextId++; jobs.push({ pid: nd.id, cid, segs }); meta.push({ parent: nd, segs, isRef: nd.isRef && a === 'ref', sh });

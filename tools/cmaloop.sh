@@ -11,7 +11,8 @@ while [ $stale -lt $STALE ]; do
   gained=0
   for w in $WINDOWS; do
     r=$((r+1)); a=${w%,*}; b=${w#*,}
-    STAGE=ff NP=${NP:-4} LAM=${LAM:-16} MIN=$MIN SIGMA=${SIGMA:-0.005} OFFFROM=$a OFFTO=$b OUT="$OUT/r$r.json" INPUTS="$OUT/r$r.inputs.json" \
+    RJ="$OUT/r$r.json"; RI="$OUT/r$r.inputs.json"    # (not inline: in "OUT=.. INPUTS=$OUT/.." bash expands $OUT after reassigning it)
+    STAGE=ff NP=${NP:-4} LAM=${LAM:-16} MIN=$MIN SIGMA=${SIGMA:-0.005} OFFFROM=$a OFFTO=$b OUT="$RJ" INPUTS="$RI" \
       node --max-old-space-size=3072 tools/pathcma.js "$OUT/best.json" > "$OUT/r$r.log" 2>&1
     F=""; [ -f "$OUT/r$r.inputs.json" ] && F=$(fin "$OUT/r$r.inputs.json")
     echo "$(date -u +%H:%M) round $r window $w: ${F:-no finish} (best $BEST)"

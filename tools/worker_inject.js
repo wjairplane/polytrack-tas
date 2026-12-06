@@ -100,11 +100,54 @@ function __ctlRun(m){
   }
   return{frames:h.frames,fin:h.hasFinished,cp:__cp(last),pos:__pos(last),speed:new DataView(last).getFloat32(7,!0),overrides:over,bits:out.slice(0,h.frames)};
 }
+// ---- closed-loop path follower: steer the car along the reference line shifted sideways by an offset profile ----
+// m: P (reference positions, 3/frame), N (frames), off (Float32Array of lateral offsets in metres, one per KS reference frames; + = toward +x
+// for a car heading +z, i.e. LEFT), KS, look (frames of reference line to aim ahead), kp/kd (PD gains on heading error / yaw rate),
+// W (frames at the start played with W only), cap, brk (optional Float32Array: per-knot brake flag), from/ctl: none.
+// Returns frames, fin, prog (furthest reference index reached) and the inputs used (bits per frame, 1=up 2=right 4=down 8=left).
+function __pathRun(m){
+  t.HEAPU8.set(__S.zero);
+  const P=m.P,N=m.N,off=m.off,KS=m.KS,h={id:0,hasFinished:false,frames:0},ctl={up:true,right:false,down:false,left:false,reset:false};
+  const out=m.rec?new Uint8Array(m.cap+1):null;
+  let j=0,last=null,acc=0,prevYaw=0,prog=0;const CK=m.ck||[],tc=new Float32Array(CK.length).fill(-1);
+  const offAt=(x)=>{const k=Math.max(0,Math.min(off.length-1.0001,x/KS)),i=Math.floor(k),u=k-i;return off[i]*(1-u)+off[Math.min(off.length-1,i+1)]*u};
+  const near=(p)=>{const lo=Math.max(0,Math.floor(j)-30),hi=Math.min(N-2,Math.floor(j)+90);let bd=1e18,bj=j;
+    for(let i=lo;i<hi;i++){const ax=P[3*i],az=P[3*i+2],bx=P[3*i+3]-ax,bz=P[3*i+5]-az,L2=bx*bx+bz*bz||1e-12;
+      let u=((p[0]-ax)*bx+(p[2]-az)*bz)/L2;u=Math.max(0,Math.min(1,u));const dx=ax+u*bx-p[0],dz=az+u*bz-p[2],d=dx*dx+dz*dz;if(d<bd){bd=d;bj=i+u}}
+    j=bj;return Math.sqrt(bd)};
+  const sp=self.__wx&&typeof self.__wx.w==="function"?self.__wx.w():null;let crashed=null;
+  try{
+  while(!h.hasFinished&&h.frames<m.cap){
+    let bits=1;
+    if(m.RB){ // feed-forward mode: play the reference's key bits by progress; DL (per KS frames of progress) = fraction of frames steering is forced left(+)/right(-)
+      const ji=Math.max(0,Math.min(m.RB.length-1,Math.round(j)));bits=m.RB[ji];
+      if(m.dl){const k=Math.max(0,Math.min(m.dl.length-1.0001,j/KS)),i=Math.floor(k),u=k-i,d=m.dl[i]*(1-u)+m.dl[Math.min(m.dl.length-1,i+1)]*u;
+        acc+=Math.abs(d);if(acc>=1){acc-=1;bits=(bits&~10)|(d>0?8:2)}}
+    }else if(last&&h.frames>=m.W){
+      const p=__pos(last),yaw=__yaw(__quat(last)),ji=Math.max(0,Math.min(N-2,Math.round(j))),tg=Math.min(N-2,ji+m.look);
+      let tx=P[3*tg+3]-P[3*tg],tz=P[3*tg+5]-P[3*tg+2];const tl=Math.hypot(tx,tz)||1;tx/=tl;tz/=tl;
+      const o=offAt(tg),X=P[3*tg]+o*tz,Z=P[3*tg+2]-o*tx;
+      let e=Math.atan2(X-p[0],Z-p[2])-yaw;while(e>Math.PI)e-=2*Math.PI;while(e<-Math.PI)e+=2*Math.PI;
+      let dy=yaw-prevYaw;while(dy>Math.PI)dy-=2*Math.PI;while(dy<-Math.PI)dy+=2*Math.PI;
+      const u=Math.max(-1,Math.min(1,m.kp*e-m.kd*dy*1000));          // + = steer left
+      acc+=u;let s=0;if(acc>=0.5)s=1;else if(acc<=-0.5)s=-1;acc-=s;
+      if(s>0)bits|=8;else if(s<0)bits|=2;
+      if(m.brk&&m.brk[Math.min(m.brk.length-1,Math.floor(j/KS))])bits=(bits&~1)|4;
+      prevYaw=yaw;
+    }else if(last)prevYaw=__yaw(__quat(last));
+    ctl.up=!!(bits&1);ctl.right=!!(bits&2);ctl.down=!!(bits&4);ctl.left=!!(bits&8);
+    const b=n(h,ctl);h.hasFinished=Xo(new Uint8Array(b));if(out)out[h.frames]=bits;h.frames++;last=b;const pj=j;near(__pos(b));if(j>prog)prog=j;for(let c=0;c<CK.length;c++)if(tc[c]<0&&j>=CK[c])tc[c]=h.frames-(j-CK[c])/Math.max(1e-6,j-pj);
+    if(h.frames>m.W+2000&&j<prog-400)break;                          // went backwards a long way: lost
+  }
+  }catch(e){if(sp!==null)self.__wx.u(sp);crashed=String(e&&e.message||e).slice(0,120)}
+  return{op:"res",frames:h.frames,fin:h.hasFinished&&!crashed,prog,tc,err:crashed,bits:out?out.slice(0,h.frames):null};
+}
 function __custom(m){
   // run code in the worker's scope (track classes, part enums) for track-building tools
   if(m.op==='js'){let r,err=null;try{r=eval(m.code)}catch(e){err=String(e&&e.stack||e).slice(0,500)}postMessage({op:'res',id:m.id,r,err});return}
   if(m.op==='wantQ'){__S.wantQ=!!m.on;postMessage({op:'res',id:m.id,ok:true});return}
   if(m.op==='parts'){const T=Ko.fromSaveString(m.trackData),out=[];T.forEachPart((x,y,z,id,rot,ax,col,cpo,so)=>{let nm=null;try{const a=Ao(id);nm=a.name||a.id}catch(e){}out.push([x,y,z,id,nm,rot,ax,col,cpo,so])});postMessage({op:'res',id:m.id,parts:out});return}
+  if(m.op==='pathRun'){const r=__pathRun(m);r.op='res';r.id=m.id;postMessage(r);return}
   if(m.op==='ctlSetup'){__C.P=m.P;__C.bits=m.bits;__C.N=m.N;postMessage({op:'res',id:m.id,ok:true});return}
   if(m.op==='ctlRun'){const r=__ctlRun(m);r.op='res';r.id=m.id;postMessage(r);return}
   if(m.op&&m.op[0]==='b'&&m.op!=='bad'){const r=__beam(m);if(r){r.op='res';r.id=m.id;postMessage(r);return}}

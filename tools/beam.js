@@ -47,6 +47,10 @@ async function beamChild(cfg, refFile) {
   // BHEAD=<w>,<from>,<to>: between those frames subtract w x (heading difference from the reference, degrees)^2 from the
   // score, so lines reach a takeoff pointed the way the reference flies
   const [HD_W, HD_A, HD_B] = process.env.BHEAD ? process.env.BHEAD.split(',').map(Number) : [0, 0, -1];
+  // BBOX=<from>,<to>,<yawLo>,<yawHi>,<latLo>,<latHi>: between those frames drop lines whose heading (degrees, + = toward +x when the
+  // reference heads +z) or sideways offset (metres, same sign) from the reference line is outside the box -- the set of takeoffs
+  // that land (see tools/takeoffgrid.js). Unlike BHEAD this is a hard filter, so lines inside the box compete on time/speed alone.
+  const BB = process.env.BBOX ? process.env.BBOX.split(',').map(Number) : null;
   const sim = await createSim(); await sim.initFast();
   const ref = load(refFile);
   const base = await sim.setBase(ref, 30000);
@@ -148,6 +152,11 @@ async function beamChild(cfg, refFile) {
       nd.score = (pr.refT - nd.t) + ((r.speed - vr) / Math.max(vr, 1)) * SPEED_H;
       const dt = Math.max(1, nd.t - nd.parent.t), v = [(r.pos[0] - nd.parent.pos[0]) / dt, (r.pos[1] - nd.parent.pos[1]) / dt, (r.pos[2] - nd.parent.pos[2]) / dt];
       const vl = Math.hypot(v[0], v[1], v[2]) || 1e-9;
+      if (BB && nd.t >= BB[0] && nd.t <= BB[1]) {
+        const h = Math.atan2(v[0], v[2]) - Math.atan2(pr.tan[0], pr.tan[2]), hd = Math.atan2(Math.sin(h), Math.cos(h)) * 57.3;
+        const dx = r.pos[0] - pr.foot[0], dz = r.pos[2] - pr.foot[2], lat = (dx * pr.tan[2] - dz * pr.tan[0]) / (Math.hypot(pr.tan[0], pr.tan[2]) || 1e-9);
+        if (hd < BB[2] || hd > BB[3] || lat < BB[4] || lat > BB[5]) { why.off++; return; }
+      }
       if (HD_W && nd.t >= HD_A && nd.t <= HD_B) { const h = Math.atan2(v[0], v[2]) - Math.atan2(pr.tan[0], pr.tan[2]), hd = Math.atan2(Math.sin(h), Math.cos(h)) * 57.3; nd.score -= HD_W * hd * hd; }
       const off = [0, 1, 2].map(i => r.pos[i] - pr.foot[i]), dir = [0, 1, 2].map(i => v[i] / vl - pr.tan[i]);
       nd.coarse = off.map(x => Math.round(x / BIN_POS)).concat(dir.map(x => Math.round(x / BIN_DIR))).join(',');

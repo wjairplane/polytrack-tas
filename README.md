@@ -105,7 +105,7 @@ tool-assisted.
 
 | Track | Best human run | TAS |
 |---|---|---|
-| Summer 1 | 22.123 (Monstrosity) | 21.822 |
+| Summer 1 | 22.123 (Monstrosity) | 21.818 |
 | Summer 2 | 15.178 (SpeedySebas) | 15.152 |
 | Summer 3 | 20.276 (SpeedySebas) | 20.150 |
 | Summer 4 | 34.105 (youngfella) | 33.992 |
@@ -127,7 +127,7 @@ On most tracks the TAS inputs are faster leaderboard runs from 2026-11-06 (sever
 leaderboard). Our own runs are kept as `inputs/tracks/<track>_ours.json` (Summer 1: `inputs/summer1_ours.json`): Summer 1 22.064,
 Summer 2 15.176, Summer 3 20.263, Summer 4 34.102, Summer 5 49.789, Summer 6 37.035, Summer 7 31.141, Winter 2 26.829,
 Winter 3 34.347, Winter 4 19.310, Winter 5 18.321, Desert 2 28.256, Desert 3 20.166, Desert 4 21.717, Desert 5 29.018. Each
-started from a human replay of its time (`<track>_wr.json` or `<track>_human.json`). Summer 1 (21.822, see below), Winter 1 and
+started from a human replay of its time (`<track>_wr.json` or `<track>_human.json`). Summer 1 (21.818, see below), Winter 1 and
 Desert 1 use our runs.
 
 Inputs used by the scripts are in `inputs/tracks/<track>_opt.json` (Summer 1: `inputs/summer1_opt.json`).
@@ -205,6 +205,7 @@ tools/fetch_sim_assets.sh      # -> sim_assets/ (not committed)
 | `tools/leadsearch.js` | Windowed search for gains spread thinly over a run: anneals the inputs in one short window at a time (1 ms taps allowed) to be ahead of a reference line a little after the window, on the line and at its speed, then moves the later inputs earlier by the lead. Guards: `GCAP` (max lead gained per window), `OFFMAX`, `LONG`/`LOFF` (the car must stay on the line for `LONG` ms), and it undoes earlier windows when the car leaves the line. Each window also checks how far the whole run stays on the line and refuses a change that leaves it earlier (`KEEPLINE`, `ROFF`). Options: `REF`, `BASE`, `START`, `END`, `WIN`, `STEP`, `HOR`, `WT`, `SNAP`/`SNAPMAX` (heap snapshots kept around the window). Found Summer 1 21.996 and 21.823, and La Infinita 48.207. |
 | `tools/pathcma.js` | CMA-ES over smooth steering-duty perturbations of a reference run (per 100 ms: the fraction of frames steering is forced left/right instead of the record's keys), run as a window of the track with the full run's finish as the score. Smoother than toggling single key presses; `STAGE=gains` is a closed-loop PD path follower instead. `tools/pathbuild.js` turns the result into a plain input file. |
 | `tools/takeoffgrid.js` | Perturbs the car's speed, heading and sideways position in the physics heap just before the Summer 1 jump and replays the record: maps which takeoff states land. |
+| `tools/cmaloop.sh` | Repeats `tools/pathcma.js` over windows of the run, each round from the best line so far; a round that finishes faster (clean re-simulation) becomes the new base. Runs on a few local cores. |
 | `tools/beambox.sh` | Beam searches (`tools/beam.js` with `BBOX`, a hard filter on heading and sideways offset near takeoff) from several start frames in parallel. |
 | `tools/trackmap.js` | ASCII top-down map of a track's parts with a run's path overlaid. |
 | `tools/fetch_replay.py` | Downloads a leaderboard recording and converts it to an input file. |
@@ -240,6 +241,16 @@ after it instead. Starting from 22.010 (`inputs/summer1_opt_22010.json`), in fou
 The jump costs most of the lead: the earlier car lands worse, and scoring before the landing loses all of it. The
 21.996 run holds S from 15.58 s to 18.31 s without the short release 22.010 has at 16.7 s. `finclimb.js` on the
 last 2 s found no further frame. Verified in the real game (headless): **21.996 s, 3/3 checkpoints**.
+
+## Summer 1: 21.818 (local CMA loop, 21.822 -> 21.818)
+
+`tools/cmaloop.sh` ran the steering-duty search below on 4 local cores for about 3 hours: rounds of 8-15 minutes over
+windows of the run (8-12 s, 12-15.4 s, 15.4-19 s, 19-21.8 s, later only the late windows), each round starting from
+the best line so far. Gains came in 1-2 ms steps from the 8-12 s window (21822 -> 21820) and then from the last window,
+19-21.8 s (21820 -> 21819 -> 21818); the 12-15.4 s and 15.4-19 s windows never improved, and by the end a full cycle
+gave nothing. Verified in the real game (headless): **21.818 s, 3/3 checkpoints**. `inputs/summer1_opt.json` is now
+21.818; the 21.822 line is kept as `inputs/summer1_opt_21822.json`. (Local background jobs did not survive between
+turns of the session, so the loop had to be watched.)
 
 ## Summer 1: 21.822 (steering-duty CMA, 8-12 s)
 

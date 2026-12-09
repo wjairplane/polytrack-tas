@@ -145,8 +145,10 @@ async function beamChild(cfg, refFile) {
         if (r.cp >= TGT[0] && !globalThis.__hit) { globalThis.__hit = 1; const chain = []; for (let a = nd; a.parent; a = a.parent) chain.push(a.segs); const bits = []; for (const sg of chain.reverse()) for (const [b, len] of sg) for (let k = 0; k < len; k++) bits.push(b);
           fs.writeFileSync(process.env.BTARGET_OUT, JSON.stringify({ t: nd.t, pos: r.pos, speed: r.speed, cp: r.cp, bits })); process.send({ log: `[${cfg.name}] REACHED cp ${r.cp} at t=${nd.t} pos=${r.pos.map(x => x.toFixed(0))} speed=${r.speed.toFixed(0)} (reference reaches it at 14648)` }); }
         nd.score = -d; nd.refT = nd.t; why.ok++;
-        const cell = [Math.round(r.pos[0] / CELL), Math.round(r.pos[1] / CELL), Math.round(r.pos[2] / CELL), Math.round(r.speed / 40)].join(',');
-        nd.coarse = cell; const cur = bins.get(cell); if (!cur || nd.score > cur.score) bins.set(cell, nd); return; }
+        // fine bins (0.4 m, 15 km/h) only drop near-duplicates, so the beam can grow; coarse cells (BCELL m) are the diversity slots the selection reserves a third of the beam for
+        const fine = [Math.round(r.pos[0] / 0.4), Math.round(r.pos[1] / 0.4), Math.round(r.pos[2] / 0.4), Math.round(r.speed / 15)].join(',');
+        nd.coarse = [Math.round(r.pos[0] / CELL), Math.round(r.pos[1] / (CELL / 2)), Math.round(r.pos[2] / CELL), Math.round(r.speed / 60)].join(',');
+        const cur = bins.get(fine); if (!cur || nd.score > cur.score) bins.set(fine, nd); return; }
       // progress is continuous: the match point can only move a little from the parent's
       // (stops matches jumping to another part of the track that passes nearby)
       const adv = nd.t - nd.parent.t, pr = project(r.pos, nd.parent.refT + 0.3 * adv, nd.parent.refT + 1.7 * adv);

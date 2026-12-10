@@ -60,6 +60,7 @@ if (process.argv[2] === 'child') {
   const cc = (4 + mueff / n) / (n + 4 + 2 * mueff / n), c1 = 2 / ((n + 1.3) ** 2 + mueff) * (n + 2) / 3, cmu = Math.min(1 - c1, 2 * (mueff - 2 + 1 / mueff) / ((n + 2) ** 2 + mueff) * (n + 2) / 3);
   const chiN = Math.sqrt(n) * (1 - 1 / (4 * n) + 1 / (21 * n * n));
   let m = new Array(n).fill(0), C = new Array(n).fill(1), ps = new Array(n).fill(0), pc = new Array(n).fill(0), sigma = +(E.SIGMA || 0.3);
+  if (THR && E.TAP) { const [ta, tb, tv] = E.TAP.split(',').map(Number); for (let k = 0; k < nOff; k++) { const t = (kFrom + k) * KS; if (t >= ta && t <= tb) m[nG + nOff + k] = tv; } }   // initial throttle-channel mean (brake tap)
   if (E.CMAX) { const o = JSON.parse(fs.readFileSync(E.CMAX)); m = o.m; C = o.C; sigma = o.sigma; }
   const randn = () => Math.sqrt(-2 * Math.log(1 - Math.random())) * Math.cos(2 * Math.PI * Math.random());
   const t0 = Date.now(), MIN = +(E.MIN || 60), GENS = +(E.GENS || 1e9);

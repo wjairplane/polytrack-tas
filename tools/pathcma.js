@@ -51,7 +51,7 @@ if (process.argv[2] === 'child') {
     kids.forEach(feed);
   });
   let tcRef = null;   // checkpoint crossing times of the start point: finishers are ranked by finish frame, ties broken by being ahead at checkpoints
-  const score = r => r.fin ? r.frames + (tcRef ? 0.01 * r.tc.reduce((a, v, i) => a + (v - tcRef[i]), 0) : 0) : 30000 + (FIN - r.prog);
+  const score = r => r.fin ? r.frames + (tcRef ? 0.01 * r.tc.reduce((a, v, i) => a + (v - tcRef[i]), 0) : 0) : 30000 + (FIN - r.prog) + (tcRef && E.TCDNF ? 0.05 * r.tc.reduce((a, v, i) => a + (v < 0 ? 1000 : v - tcRef[i]), 0) : 0);
   // sep-CMA-ES
   const lam = +(E.LAM || Math.max(16, NP * 2)), mu = Math.floor(lam / 2);
   let w = Array.from({ length: mu }, (_, i) => Math.log(mu + 0.5) - Math.log(i + 1)); const sw = w.reduce((a, b) => a + b); w = w.map(v => v / sw);

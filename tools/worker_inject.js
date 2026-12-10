@@ -109,7 +109,7 @@ function __pathRun(m){
   t.HEAPU8.set(__S.zero);
   const P=m.P,N=m.N,off=m.off,KS=m.KS,h={id:0,hasFinished:false,frames:0},ctl={up:true,right:false,down:false,left:false,reset:false};
   const out=m.rec?new Uint8Array(m.cap+1):null;
-  let j=0,last=null,acc=0,prevYaw=0,prog=0;const CK=m.ck||[],tc=new Float32Array(CK.length).fill(-1);
+  let j=0,last=null,acc=0,acc2=0,prevYaw=0,prog=0;const CK=m.ck||[],tc=new Float32Array(CK.length).fill(-1);
   const offAt=(x)=>{const k=Math.max(0,Math.min(off.length-1.0001,x/KS)),i=Math.floor(k),u=k-i;return off[i]*(1-u)+off[Math.min(off.length-1,i+1)]*u};
   const near=(p)=>{const lo=Math.max(0,Math.floor(j)-30),hi=Math.min(N-2,Math.floor(j)+90);let bd=1e18,bj=j;
     for(let i=lo;i<hi;i++){const ax=P[3*i],az=P[3*i+2],bx=P[3*i+3]-ax,bz=P[3*i+5]-az,L2=bx*bx+bz*bz||1e-12;
@@ -123,6 +123,8 @@ function __pathRun(m){
       const ji=Math.max(0,Math.min(m.RB.length-1,Math.round(j)));bits=m.RB[ji];
       if(m.dl){const k=Math.max(0,Math.min(m.dl.length-1.0001,j/KS)),i=Math.floor(k),u=k-i,d=m.dl[i]*(1-u)+m.dl[Math.min(m.dl.length-1,i+1)]*u;
         acc+=Math.abs(d);if(acc>=1){acc-=1;bits=(bits&~10)|(d>0?8:2)}}
+      if(m.dg){const k=Math.max(0,Math.min(m.dg.length-1.0001,j/KS)),i=Math.floor(k),u=k-i,g=m.dg[i]*(1-u)+m.dg[Math.min(m.dg.length-1,i+1)]*u;
+        acc2+=Math.abs(g);if(acc2>=1){acc2-=1;bits=g>0?((bits&~1)|4):(bits&~1)}}   // throttle channel: g<0 coast, g>0 brake (fraction of frames |g|)
     }else if(last&&h.frames>=m.W){
       const p=__pos(last),yaw=__yaw(__quat(last)),ji=Math.max(0,Math.min(N-2,Math.round(j))),tg=Math.min(N-2,ji+m.look);
       let tx=P[3*tg+3]-P[3*tg],tz=P[3*tg+5]-P[3*tg+2];const tl=Math.hypot(tx,tz)||1;tx/=tl;tz/=tl;

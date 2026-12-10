@@ -18,7 +18,7 @@ if (process.argv[2] === 'child') {
     const b = await s.setBase(L, 30000, 0, 0, 0, 0);
     process.send({ ready: true, frames: b.frames });
     process.on('message', async m => {
-      const r = await s.raw({ op: 'pathRun', P: b.P, N: b.frames, off: Float32Array.from(m.ff ? [0] : m.off), KS, look: m.look, kp: m.kp, kd: m.kd, W: 0, cap: 30000, rec: !!m.rec, ck: [3000,6000,9000,12000,15000,17500,19500,21000], RB: m.ff ? RB : undefined, dl: m.ff ? Float32Array.from(m.off) : undefined });
+      const r = await s.raw({ op: 'pathRun', P: b.P, N: b.frames, off: Float32Array.from(m.ff ? [0] : m.off), KS, look: m.look, kp: m.kp, kd: m.kd, W: 0, cap: 30000, rec: !!m.rec, ck: [3000,6000,9000,12000,15000,17500,19500,21000], RB: m.ff ? RB : undefined, dl: m.ff ? Float32Array.from(m.off) : undefined, dg: m.ff && m.dg ? Float32Array.from(m.dg) : undefined });
       process.send({ id: m.id, tc: Array.from(r.tc), fin: r.fin, frames: r.frames, prog: r.prog, bits: m.rec && r.bits ? Buffer.from(r.bits).toString('base64') : undefined });
     });
   })();
@@ -33,7 +33,7 @@ if (process.argv[2] === 'child') {
   });
   const nKnots = Math.ceil(FIN / KS) + 2;
   const kFrom = Math.floor(+(E.OFFFROM || 0) / KS), kTo = Math.min(nKnots, Math.ceil(+(E.OFFTO || FIN) / KS));
-  const FF = STAGE === 'ff', nOff = STAGE === 'gains' ? 0 : kTo - kFrom, nG = (STAGE === 'off' || FF) ? 0 : 3, n = nG + nOff;
+  const FF = STAGE === 'ff', nOff = STAGE === 'gains' ? 0 : kTo - kFrom, nG = (STAGE === 'off' || FF) ? 0 : 3, THR = FF && !!E.THR, n = nG + nOff + (THR ? nOff : 0);
   const g0 = { kp: +(E.KP || 20), kd: +(E.KD || 2), look: +(E.LOOK || 60) };
   let x0 = JSON.parse(E.X0 ? fs.readFileSync(E.X0) : '{}');
   const decode = (x, rec) => {
@@ -41,7 +41,8 @@ if (process.argv[2] === 'child') {
     const off = new Array(nKnots).fill(0); if (x0.off) x0.off.forEach((v, i) => off[i] = v);
     for (let k = 0; k < nOff; k++) off[kFrom + k] = x[nG + k];
     if (FF) for (let k = 0; k < nKnots; k++) off[k] = Math.max(-1, Math.min(1, off[k]));
-    return { ...G, off, rec, ff: FF };
+    let dg; if (THR) { dg = new Array(nKnots).fill(0); for (let k = 0; k < nOff; k++) dg[kFrom + k] = Math.max(-1, Math.min(1, x[nG + nOff + k])); }
+    return { ...G, off, dg, rec, ff: FF };
   };
   let idc = 0;
   const evalBatch = (xs, rec) => new Promise(res => {

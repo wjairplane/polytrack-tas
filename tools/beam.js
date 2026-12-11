@@ -37,7 +37,7 @@ const CONFIGS = [
 ];
 
 async function beamChild(cfg, refFile) {
-  const { BLOCK, K, BIN_POS, BIN_DIR } = cfg;
+  const { BLOCK } = cfg, K = +(process.env.BK || cfg.K), BIN_POS = cfg.BIN_POS, BIN_DIR = cfg.BIN_DIR;
   const SPEED_H = cfg.SPEED_H ?? 60, DEAD_OFF = 12;
   // BDEAD=<m>,<frame>: after <frame> allow lines up to <m> metres off the reference line (e.g. a wide landing on the open plane)
   const [DEAD_WIDE, DEAD_AFTER] = process.env.BDEAD ? process.env.BDEAD.split(',').map(Number) : [DEAD_OFF, 0];
@@ -46,11 +46,13 @@ async function beamChild(cfg, refFile) {
   const [NAR_M, NAR_A, NAR_B] = process.env.BNARROW ? process.env.BNARROW.split(',').map(Number) : [0, 0, -1];
   // BHEAD=<w>,<from>,<to>: between those frames subtract w x (heading difference from the reference, degrees)^2 from the
   // score, so lines reach a takeoff pointed the way the reference flies
+  const [LAT_W, LAT_A, LAT_B] = process.env.BLAT ? process.env.BLAT.split(',').map(Number) : [0, 0, -1];
   const [HD_W, HD_A, HD_B] = process.env.BHEAD ? process.env.BHEAD.split(',').map(Number) : [0, 0, -1];
   // BBOX=<from>,<to>,<yawLo>,<yawHi>,<latLo>,<latHi>: between those frames drop lines whose heading (degrees, + = toward +x when the
   // reference heads +z) or sideways offset (metres, same sign) from the reference line is outside the box -- the set of takeoffs
   // that land (see tools/takeoffgrid.js). Unlike BHEAD this is a hard filter, so lines inside the box compete on time/speed alone.
   const BB = process.env.BBOX ? process.env.BBOX.split(',').map(Number) : null;
+  const CELL = +(process.env.BCELL || 6), TGT = process.env.BTARGET ? process.env.BTARGET.split(',').map(Number) : null;
   const sim = await createSim(); await sim.initFast();
   const ref = load(refFile);
   const base = await sim.setBase(ref, 30000);
@@ -107,6 +109,7 @@ async function beamChild(cfg, refFile) {
   let nextId = 2, bestFin = null, step = 0, totalLeaks = 0, totalCrashes = 0; const finishers = [];
   const t0 = Date.now();
   while (beam.length) {
+    if (TGT && beam[0] && beam[0].t > +(process.env.BTMAX || 14000)) break;
     step++;
     const jobs = [], meta = [];
     for (const nd of beam) for (const a of ACTIONS) {
@@ -137,6 +140,16 @@ async function beamChild(cfg, refFile) {
       if (r.err) return;
       const nd = { id: r.cid, t: r.frames, pos: r.pos, speed: r.speed, cp: r.cp, parent: meta[i].parent, segs: meta[i].segs, isRef: meta[i].isRef, sh: meta[i].sh };
       if (r.fin) { finishers.push(nd); if (!bestFin || r.frames < bestFin.t) bestFin = nd; return; }
+      if (TGT) {   // BTARGET=<cp count to reach>,<x>,<y>,<z>: ignore the road; explore position cells; score = -distance to the target point
+        const d = Math.hypot(r.pos[0] - TGT[1], r.pos[1] - TGT[2], r.pos[2] - TGT[3]);
+        if (r.pos[1] < -30) return;
+        if (r.cp >= TGT[0] && !globalThis.__hit) { globalThis.__hit = 1; const chain = []; for (let a = nd; a.parent; a = a.parent) chain.push(a.segs); const bits = []; for (const sg of chain.reverse()) for (const [b, len] of sg) for (let k = 0; k < len; k++) bits.push(b);
+          fs.writeFileSync(process.env.BTARGET_OUT, JSON.stringify({ t: nd.t, pos: r.pos, speed: r.speed, cp: r.cp, bits })); process.send({ log: `[${cfg.name}] REACHED cp ${r.cp} at t=${nd.t} pos=${r.pos.map(x => x.toFixed(0))} speed=${r.speed.toFixed(0)} (reference reaches it at 14648)` }); }
+        nd.score = -d; nd.refT = nd.t; why.ok++;
+        // fine bins (0.4 m, 15 km/h) only drop near-duplicates, so the beam can grow; coarse cells (BCELL m) are the diversity slots the selection reserves a third of the beam for
+        const fine = [Math.round(r.pos[0] / 0.4), Math.round(r.pos[1] / 0.4), Math.round(r.pos[2] / 0.4), Math.round(r.speed / 15)].join(',');
+        nd.coarse = [Math.round(r.pos[0] / CELL), Math.round(r.pos[1] / (CELL / 2)), Math.round(r.pos[2] / CELL), Math.round(r.speed / 60)].join(',');
+        const cur = bins.get(fine); if (!cur || nd.score > cur.score) bins.set(fine, nd); return; }
       // progress is continuous: the match point can only move a little from the parent's
       // (stops matches jumping to another part of the track that passes nearby)
       const adv = nd.t - nd.parent.t, pr = project(r.pos, nd.parent.refT + 0.3 * adv, nd.parent.refT + 1.7 * adv);
@@ -155,8 +168,10 @@ async function beamChild(cfg, refFile) {
       if (BB && nd.t >= BB[0] && nd.t <= BB[1]) {
         const h = Math.atan2(v[0], v[2]) - Math.atan2(pr.tan[0], pr.tan[2]), hd = Math.atan2(Math.sin(h), Math.cos(h)) * 57.3;
         const dx = r.pos[0] - pr.foot[0], dz = r.pos[2] - pr.foot[2], lat = (dx * pr.tan[2] - dz * pr.tan[0]) / (Math.hypot(pr.tan[0], pr.tan[2]) || 1e-9);
+        { const g = globalThis.__bbs || (globalThis.__bbs = { n: 0, hmin: 1e9, hmax: -1e9, lmin: 1e9, lmax: -1e9 }); g.n++; g.hmin = Math.min(g.hmin, hd); g.hmax = Math.max(g.hmax, hd); g.lmin = Math.min(g.lmin, lat); g.lmax = Math.max(g.lmax, lat); if (g.n % 400 === 0) process.send({ log: `[${cfg.name}] BB t=${nd.t} seen ${g.n} heading ${g.hmin.toFixed(1)}..${g.hmax.toFixed(1)} lat ${g.lmin.toFixed(1)}..${g.lmax.toFixed(1)}` }); }
         if (hd < BB[2] || hd > BB[3] || lat < BB[4] || lat > BB[5]) { why.off++; return; }
       }
+      if (LAT_W && nd.t >= LAT_A && nd.t <= LAT_B) { const dx = r.pos[0] - pr.foot[0], dz = r.pos[2] - pr.foot[2], lat = (dx * pr.tan[2] - dz * pr.tan[0]) / (Math.hypot(pr.tan[0], pr.tan[2]) || 1e-9); nd.score -= LAT_W * lat * lat; }   // BLAT=<w>,<from>,<to>: pull the line back to the reference line before a takeoff
       if (HD_W && nd.t >= HD_A && nd.t <= HD_B) { const h = Math.atan2(v[0], v[2]) - Math.atan2(pr.tan[0], pr.tan[2]), hd = Math.atan2(Math.sin(h), Math.cos(h)) * 57.3; nd.score -= HD_W * hd * hd; }
       const off = [0, 1, 2].map(i => r.pos[i] - pr.foot[i]), dir = [0, 1, 2].map(i => v[i] / vl - pr.tan[i]);
       nd.coarse = off.map(x => Math.round(x / BIN_POS)).concat(dir.map(x => Math.round(x / BIN_DIR))).join(',');
@@ -181,7 +196,7 @@ async function beamChild(cfg, refFile) {
       process.send({ log: `[${cfg.name}] dumped leading line at t=${n.t} (ahead ${(n.refT - n.t).toFixed(1)} ms, ${n.speed.toFixed(0)} km/h) -> ${file}` });
       if (process.env.BDUMP_EXIT) return { name: cfg.name, finish: null, error: 'dump only' }; } }
     if (process.env.BTRACE) { const [a, b] = process.env.BTRACE.split('-').map(Number); if (prevTop && prevTop.t >= a && prevTop.t <= b && step % 2 === 0) {
-      const k = topKid; process.send({ log: `TRACE t=${prevTop.t} top ahead=${(prevTop.refT - prevTop.t).toFixed(1)} speed=${(prevTop.speed||0).toFixed(0)} cp=${prevTop.cp} | its furthest child: ${k ? `ahead=${(k.refT - k.t).toFixed(1)} off=${k.off.toFixed(1)} dy=${k.dy.toFixed(1)} v=${k.speed.toFixed(0)} cp=${k.cp} pos=${k.pos.map(x => x.toFixed(1))}` : 'none'} | all children: ${JSON.stringify(why)}` }); } }
+      const k = topKid; process.send({ log: `TRACE t=${prevTop.t} top ahead=${(prevTop.refT - prevTop.t).toFixed(1)} speed=${(prevTop.speed||0).toFixed(0)} cp=${prevTop.cp} toppos=${(prevTop.pos||[]).map(x => x.toFixed(1))} | its furthest child: ${k ? `ahead=${(k.refT - k.t).toFixed(1)} off=${k.off.toFixed(1)} dy=${k.dy.toFixed(1)} v=${k.speed.toFixed(0)} cp=${k.cp} pos=${k.pos.map(x => x.toFixed(1))}` : 'none'} | all children: ${JSON.stringify(why)}` }); } }
     if (process.env.BDEBUG && beam[0] && beam[0].t >= +process.env.BDEBUG && !globalThis.__dbg) {
       globalThis.__dbg = 1; const n = beam[0], j = Math.floor(n.refT), q = i => [P[3 * i], P[3 * i + 1], P[3 * i + 2]].map(x => x.toFixed(2)).join(',');
       const chainT = []; for (let a = n; a; a = a.parent) chainT.push(`${a.t}:${a.refT !== undefined ? (a.refT - a.t).toFixed(1) : '-'}`);
@@ -189,7 +204,7 @@ async function beamChild(cfg, refFile) {
     }
     if (step % 50 === 0) {
       const top = beam[0];
-      process.send({ log: `[${cfg.name}] t=${top ? top.t : '-'} beam=${beam.length} lines=${new Set(beam.map(n => n.coarse)).size} top ahead=${top ? (top.refT - top.t).toFixed(2) : '-'}ms score=${top ? top.score.toFixed(2) : '-'} ref=${beam.some(n => n.isRef) ? 'kept' : 'lost'} ${totalLeaks ? 'pages added ' + totalLeaks : ''} ${bestFin ? 'best finish so far ' + bestFin.t : ''} ${((Date.now() - t0) / 1000).toFixed(0)}s` });
+      process.send({ log: `${top && TGT ? 'top pos ' + top.pos.map(x => x.toFixed(0)) + ' v=' + top.speed.toFixed(0) + ' ' : ''}[${cfg.name}] t=${top ? top.t : '-'} beam=${beam.length} lines=${new Set(beam.map(n => n.coarse)).size} top ahead=${top ? (top.refT - top.t).toFixed(2) : '-'}ms score=${top ? top.score.toFixed(2) : '-'} ref=${beam.some(n => n.isRef) ? 'kept' : 'lost'} ${totalLeaks ? 'pages added ' + totalLeaks : ''} ${bestFin ? 'best finish so far ' + bestFin.t : ''} ${((Date.now() - t0) / 1000).toFixed(0)}s` });
     }
     if (bestFin && beam.length && beam[0].t > bestFin.t + (+process.env.NFIN_SLACK || 0)) break;
   }

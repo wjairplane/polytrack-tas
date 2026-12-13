@@ -18,7 +18,7 @@ if (process.argv[2] === 'child') {
     const b = await s.setBase(L, 30000, 0, 0, 0, 0);
     process.send({ ready: true, frames: b.frames });
     process.on('message', async m => {
-      const r = await s.raw({ op: 'pathRun', P: b.P, N: b.frames, off: Float32Array.from(m.ff ? [0] : m.off), KS, look: m.look, kp: m.kp, kd: m.kd, W: 0, cap: 30000, rec: !!m.rec, ck: [3000,6000,9000,12000,15000,17500,19500,21000], RB: m.ff ? RB : undefined, dl: m.ff ? Float32Array.from(m.off) : undefined, dg: m.ff && m.dg ? Float32Array.from(m.dg) : undefined });
+      const r = await s.raw({ op: 'pathRun', P: b.P, N: b.frames, off: Float32Array.from(m.ff ? [0] : m.off), KS, look: m.look, kp: m.kp, kd: m.kd, W: 0, cap: 30000, rec: !!m.rec, ck: [3000,6000,9000,12000,15000,17500,19500,21000,21500,21800], RB: m.ff ? RB : undefined, dl: m.ff ? Float32Array.from(m.off) : undefined, dg: m.ff && m.dg ? Float32Array.from(m.dg) : undefined });
       process.send({ id: m.id, tc: Array.from(r.tc), fin: r.fin, frames: r.frames, prog: r.prog, bits: m.rec && r.bits ? Buffer.from(r.bits).toString('base64') : undefined });
     });
   })();

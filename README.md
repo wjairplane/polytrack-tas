@@ -105,7 +105,7 @@ tool-assisted.
 
 | Track | Best human run | TAS |
 |---|---|---|
-| Summer 1 | 22.123 (Monstrosity) | 21.818 |
+| Summer 1 | 22.123 (Monstrosity) | 21.817 |
 | Summer 2 | 15.178 (SpeedySebas) | 15.152 |
 | Summer 3 | 20.276 (SpeedySebas) | 20.150 |
 | Summer 4 | 34.105 (youngfella) | 33.992 |
@@ -127,7 +127,7 @@ On most tracks the TAS inputs are faster leaderboard runs from 2026-11-06 (sever
 leaderboard). Our own runs are kept as `inputs/tracks/<track>_ours.json` (Summer 1: `inputs/summer1_ours.json`): Summer 1 22.064,
 Summer 2 15.176, Summer 3 20.263, Summer 4 34.102, Summer 5 49.789, Summer 6 37.035, Summer 7 31.141, Winter 2 26.829,
 Winter 3 34.347, Winter 4 19.310, Winter 5 18.321, Desert 2 28.256, Desert 3 20.166, Desert 4 21.717, Desert 5 29.018. Each
-started from a human replay of its time (`<track>_wr.json` or `<track>_human.json`). Summer 1 (21.818, see below), Winter 1 and
+started from a human replay of its time (`<track>_wr.json` or `<track>_human.json`). Summer 1 (21.817, see below), Winter 1 and
 Desert 1 use our runs.
 
 Inputs used by the scripts are in `inputs/tracks/<track>_opt.json` (Summer 1: `inputs/summer1_opt.json`).
@@ -242,14 +242,20 @@ The jump costs most of the lead: the earlier car lands worse, and scoring before
 21.996 run holds S from 15.58 s to 18.31 s without the short release 22.010 has at 16.7 s. `finclimb.js` on the
 last 2 s found no further frame. Verified in the real game (headless): **21.996 s, 3/3 checkpoints**.
 
+## Summer 1 in 21.817 seconds
+
+The finish search in `tools/finclimb.js` saved 1 ms during simulated annealing.
+Two clean offline replays of `inputs/summer1_opt.json` finished in **21.817 s** with normal physics.
+The three checkpoint splits were 4.055, 9.447 and 14.648 seconds.
+The previous run is archived in `inputs/summer1_opt_21818.json`.
+
 ## Summer 1: 21.818 (local CMA loop, 21.822 -> 21.818)
 
 `tools/cmaloop.sh` ran the steering-duty search below on 4 local cores for about 3 hours: rounds of 8-15 minutes over
 windows of the run (8-12 s, 12-15.4 s, 15.4-19 s, 19-21.8 s, later only the late windows), each round starting from
 the best line so far. Gains came in 1-2 ms steps from the 8-12 s window (21822 -> 21820) and then from the last window,
 19-21.8 s (21820 -> 21819 -> 21818); the 12-15.4 s and 15.4-19 s windows never improved, and by the end a full cycle
-gave nothing. Verified in the real game (headless): **21.818 s, 3/3 checkpoints**. `inputs/summer1_opt.json` is now
-21.818; the 21.822 line is kept as `inputs/summer1_opt_21822.json`. (Local background jobs did not survive between
+gave nothing. Verified in the real game (headless): **21.818 s, 3/3 checkpoints**. The earlier 21.822 line is kept as `inputs/summer1_opt_21822.json`. (Local background jobs did not survive between
 turns of the session, so the loop had to be watched.)
 
 ## Summer 1: 21.822 (steering-duty CMA, 8-12 s)
